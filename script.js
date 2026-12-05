@@ -168,16 +168,35 @@ function iniciarReceitas() {
 
   cards.forEach(pintarControles);
 
-  // Texto usado na busca: nome + ingredientes (calculado uma vez só).
-  const indice = new Map(
-    cards.map((card) => {
-      const receita = RECEITAS.find((r) => r.id === card.id);
-      const ingredientes = receita.grupos
-        .flatMap((g) => g.itens.map((i) => i.texto))
-        .join(' ');
-      return [card, normalizar(`${receita.nome} ${ingredientes}`)];
-    }),
-  );
+  // Guarda o nome e os ingredientes de cada receita para a pesquisa.
+  // Usamos um objeto simples, sem Map ou flatMap.
+  var indice = {};
+
+  for (var i = 0; i < cards.length; i++) {
+    var card = cards[i];
+    var receita = null;
+
+    for (var j = 0; j < RECEITAS.length; j++) {
+      if (RECEITAS[j].id === card.id) {
+        receita = RECEITAS[j];
+        break;
+      }
+    }
+
+    var textoIngredientes = '';
+
+    if (receita) {
+      for (var g = 0; g < receita.grupos.length; g++) {
+        for (var item = 0; item < receita.grupos[g].itens.length; item++) {
+          textoIngredientes += ' ' + receita.grupos[g].itens[item].texto;
+        }
+      }
+
+      indice[card.id] = normalizar(receita.nome + ' ' + textoIngredientes);
+    } else {
+      indice[card.id] = normalizar(card.textContent);
+    }
+  }
 
   const campoBusca = document.getElementById('busca');
   const indicador = document.getElementById('indicador');
@@ -192,7 +211,7 @@ function iniciarReceitas() {
       const passaCategoria =
         filtro.categoria === 'todas' ||
         card.dataset.categoria === filtro.categoria;
-      const passaBusca = termo === '' || indice.get(card).includes(termo);
+      const passaBusca = termo === '' || indice[card.id].includes(termo);
       const passaFavorita = !filtro.favoritas || estado.favoritas[card.id];
       const passaUsei = !filtro.usei || estado.usei[card.id];
 
@@ -562,38 +581,51 @@ function iniciarContato() {
     campo.setAttribute('aria-describedby', erro.id);
   }
 
-  /* regras de cada campo: devolvem o texto do erro ou '' se estiver certo */
-  const regras = {
-    nome: (valor) => (valor.length < 2 ? 'Informe seu nome.' : ''),
-    email: (valor) =>
-      !valor
-        ? 'Informe seu e-mail.'
-        : !emailValido.test(valor)
-          ? 'E-mail inválido.'
-          : '',
-    receita: (valor) => (valor.length < 2 ? 'Informe o nome da receita.' : ''),
-    mensagem: (valor) =>
-      valor.length < 10
-        ? 'Conte os ingredientes e o preparo (mínimo de 10 caracteres).'
-        : '',
-    foto: () => {
-      const arquivo = campos.foto.files[0];
-      if (!arquivo) return ''; // a foto é opcional
-      if (!TIPOS_ACEITOS.includes(arquivo.type))
-        return 'Escolha uma imagem JPG, PNG ou WebP.';
-      if (arquivo.size > TAMANHO_MAXIMO) return 'A imagem deve ter até 2 MB.';
-      return '';
-    },
-  };
-
-  /* valida todos os campos e devolve o primeiro com problema */
+  /* Valida cada campo com condicionais simples. */
   function validar() {
-    let primeiroInvalido = null;
-    Object.keys(regras).forEach((nome) => {
-      const erro = regras[nome](campos[nome].value.trim());
-      mostrarErro(campos[nome], erro);
-      if (erro && !primeiroInvalido) primeiroInvalido = campos[nome];
-    });
+    var primeiroInvalido = null;
+    var erro = '';
+
+    erro = campos.nome.value.trim().length < 2 ? 'Informe seu nome.' : '';
+    mostrarErro(campos.nome, erro);
+    if (erro && !primeiroInvalido) primeiroInvalido = campos.nome;
+
+    erro = '';
+    if (campos.email.value.trim() === '') {
+      erro = 'Informe seu e-mail.';
+    } else if (!emailValido.test(campos.email.value.trim())) {
+      erro = 'E-mail inválido.';
+    }
+    mostrarErro(campos.email, erro);
+    if (erro && !primeiroInvalido) primeiroInvalido = campos.email;
+
+    erro =
+      campos.receita.value.trim().length < 2
+        ? 'Informe o nome da receita.'
+        : '';
+    mostrarErro(campos.receita, erro);
+    if (erro && !primeiroInvalido) primeiroInvalido = campos.receita;
+
+    erro =
+      campos.mensagem.value.trim().length < 10
+        ? 'Conte os ingredientes e o preparo (mínimo de 10 caracteres).'
+        : '';
+    mostrarErro(campos.mensagem, erro);
+    if (erro && !primeiroInvalido) primeiroInvalido = campos.mensagem;
+
+    // A foto é opcional; se enviada, verificamos formato e tamanho.
+    var arquivo = campos.foto.files[0];
+    erro = '';
+    if (arquivo) {
+      if (TIPOS_ACEITOS.indexOf(arquivo.type) === -1) {
+        erro = 'Escolha uma imagem JPG, PNG ou WebP.';
+      } else if (arquivo.size > TAMANHO_MAXIMO) {
+        erro = 'A imagem deve ter até 2 MB.';
+      }
+    }
+    mostrarErro(campos.foto, erro);
+    if (erro && !primeiroInvalido) primeiroInvalido = campos.foto;
+
     return primeiroInvalido;
   }
 
@@ -617,10 +649,20 @@ function iniciarContato() {
 
   campos.foto.addEventListener('change', () => {
     limparPrevia();
-    const erro = regras.foto();
+    var arquivo = campos.foto.files[0];
+    var erro = '';
+
+    if (arquivo) {
+      if (TIPOS_ACEITOS.indexOf(arquivo.type) === -1) {
+        erro = 'Escolha uma imagem JPG, PNG ou WebP.';
+      } else if (arquivo.size > TAMANHO_MAXIMO) {
+        erro = 'A imagem deve ter até 2 MB.';
+      }
+    }
+
     mostrarErro(campos.foto, erro);
 
-    if (!erro && campos.foto.files[0]) {
+    if (!erro && arquivo) {
       imagemPrevia.src = URL.createObjectURL(campos.foto.files[0]);
       previa.hidden = false;
     }
